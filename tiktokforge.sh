@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# tiktokforge launcher — self-bootstrapping.
+# Usage: ./tiktokforge.sh [run|check|format|config|test|menu] [args...]
+#        ./tiktokforge.sh setup      install runtime + browser
+#        ./tiktokforge.sh update     refresh source from the latest release
+set -euo pipefail
+
+REPO="${REPO:-Anonymousyasin/tiktokforge}"
+TAG="${TAG:-latest}"
+APP_DIR="${TIKTOKFORGE_HOME:-$HOME/.tiktokforge}"
+SRC_DIR="$APP_DIR/src"
+VENV_DIR="$APP_DIR/venv"
+PY="$VENV_DIR/bin/python"
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+
+say() { printf '  %s\n' "$*" >&2; }
+die() { printf '  error: %s\n' "$*" >&2; exit 1; }
+
+find_python() {
+    for candidate in python3 python3.12 python3.11 python3.10 python; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            if "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)' 2>/dev/null; then
+                echo "$candidate"
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
+ensure_source() {
+    if [ "${UPDATE:-0}" != "1" ] && [ -f "$SRC_DIR/tiktokforge/__main__.py" ]; then
+        return 0
+    fi
+    if [ "${UPDATE:-0}" != "1" ] && [ -f "$SELF_DIR/tiktokforge/__main__.py" ]; then
+        mkdir -p "$SRC_DIR"
+        cp -r "$SELF_DIR/tiktokforge" "$SELF_DIR/requirements.txt" "$SELF_DIR/pyproject.toml" "$SRC_DIR/" 2>/dev/null || true
+        if [ -f "$SRC_DIR/tiktokforge/__main__.py" ]; then
+            say "source   local checkout"
+            return 0
+        fi
+    fi
+    mkdir -p "$APP_DIR"
+    local url="https://github.com/$REPO/releases/download/$TAG/tiktokforge-source.tar.gz"
+    say "fetch    $url"
+    curl -fL --retry 3 --connect-timeout 20 -o "$APP_DIR/source.tar.gz" "$url" \
+        || die "could not fetch source (no network or release not published yet)"
+    rm -rf "$SRC_DIR"
+    mkdir -p "$SRC_DIR"
+    tar -xzf "$APP_DIR/source.tar.gz" -C "$SRC_DIR" --strip-components=0 \
+        || die "bad source archive"
+    rm -f "$APP_DIR/source.tar.gz"
+}
+
+ensure_venv() {
+    if [ ! -x "$PY" ]; then
+        local py
+        py="$(find_python)" || die "python 3.10+ not found"
+        say "venv     $VENV_DIR ($py)"
+        "$py" -m venv "$VENV_DIR" || die "could not create venv (install python3-venv)"
+    fi
+    local marker="$APP_DIR/.deps-$(md5sum "$SRC_DIR/requirements.txt" 2>/dev/null | cut -d' ' -f1 || echo none)"
+    if [ ! -f "$marker" ]; then
+        say "deps     installing"
+        "$PY" -m pip install --quiet --upgrade pip >/dev/null 2>&1 || true
+        "$PY" -m pip install --quiet -r "$SRC_DIR/requirements.txt" || die "pip install failed"
+        touch "$marker"
+    fi
+}
+
+ensure_browser() {
+    if "$PY" - <<'PY' >/dev/null 2>&1
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    path = p.chromium.executable_path
+    import os
+    raise SystemExit(0 if path and os.path.exists(path) else 1)
+PY
+    then
+        return 0
+    fi
+    say "browser  installing chromium (~170 MB, one time)"
+    "$PY" -m playwright install chromium || die "playwright install failed"
+    if [ "$(id -u)" = "0" ]; then
+        "$PY" -m playwright install-deps chromium >/dev/null 2>&1 || true
+    fi
+}
+
+run_module() {
+    PYTHONPATH="$SRC_DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m tiktokforge "$@"
+}
+
+case "${1:-}" in
+    help|-h|--help)
+        sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+    setup)
+        ensure_source
+        ensure_venv
+        ensure_browser
+        say "ready    run: $0 menu"
+        exit 0
+        ;;
+    update)
+        UPDATE=1
+        ensure_source
+        ensure_venv
+        say "updated  $SRC_DIR"
+        exit 0
+        ;;
+esac
+
+ensure_source
+ensure_venv
+ensure_browser
+run_module "$@"

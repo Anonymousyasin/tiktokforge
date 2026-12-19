@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tiktokforge"
+version = "1.0.0"
+description = "TikTok account creator + checker CLI"
+requires-python = ">=3.10"
+dependencies = [
+  "httpx>=0.27",
+  "openpyxl>=3.1",
+  "playwright>=1.49",
+  "numpy>=1.26",
+  "opencv-python-headless>=4.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+tiktokforge = "tiktokforge.__main__:main"
+
+[tool.setuptools]
+packages = ["tiktokforge"]
