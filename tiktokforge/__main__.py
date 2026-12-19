@@ -48,7 +48,15 @@ def _fmt_duration(seconds: float) -> str:
 
 
 def cmd_run(args, cfg: dict) -> int:
-    from .signup import Runner, load_proxies
+    try:
+        from .signup import Runner, load_proxies
+    except ModuleNotFoundError as exc:
+        log.say(
+            f"create lanes need desktop Linux with Playwright ({exc.name} missing here) · "
+            "run ./tiktokforge.sh setup on a Linux box",
+            level="err",
+        )
+        return 3
 
     target = args.target
     if target is None:

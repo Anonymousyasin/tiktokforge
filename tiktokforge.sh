@@ -37,9 +37,6 @@ find_python() {
 }
 
 ensure_source() {
-    if [ "${UPDATE:-0}" != "1" ] && [ -f "$SRC_DIR/tiktokforge/__main__.py" ]; then
-        return 0
-    fi
     if [ "${UPDATE:-0}" != "1" ] && [ -f "$SELF_DIR/tiktokforge/__main__.py" ]; then
         mkdir -p "$SRC_DIR"
         cp -r "$SELF_DIR/tiktokforge" "$SELF_DIR/requirements.txt" \
@@ -48,6 +45,9 @@ ensure_source() {
             say "source   local checkout"
             return 0
         fi
+    fi
+    if [ "${UPDATE:-0}" != "1" ] && [ -f "$SRC_DIR/tiktokforge/__main__.py" ]; then
+        return 0
     fi
     mkdir -p "$APP_DIR"
     local url="https://github.com/$REPO/releases/download/$TAG/tiktokforge-source.tar.gz"
@@ -108,6 +108,28 @@ PY
     fi
 }
 
+# Browser deps are optional for the menu: install them when this host has
+# wheels, otherwise let the menu open with core commands (check/format/config).
+try_full_venv() {
+    local req="$SRC_DIR/requirements.txt"
+    local sum marker
+    # Browser lanes need desktop wheels; skip the attempt on Android (bionic).
+    if "$PY" -c 'import sysconfig,sys; sys.exit(0 if "android" in sysconfig.get_platform().lower() else 1)' 2>/dev/null; then
+        return 0
+    fi
+    sum="$(md5sum "$req" 2>/dev/null | cut -d' ' -f1 || echo none)"
+    marker="$APP_DIR/.deps-full-$sum"
+    if [ -f "$marker" ]; then
+        ensure_browser || true
+        return 0
+    fi
+    if "$PY" -m pip install --quiet --timeout 15 --retries 1 -r "$req" >/dev/null 2>&1; then
+        touch "$marker"
+        ensure_browser || true
+    fi
+    return 0
+}
+
 run_module() {
     PYTHONPATH="$SRC_DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m tiktokforge "$@"
 }
@@ -143,6 +165,12 @@ EOF
     check|format|config|test)
         ensure_source
         ensure_venv 0
+        run_module "$@"
+        ;;
+    menu)
+        ensure_source
+        ensure_venv 0
+        try_full_venv
         run_module "$@"
         ;;
     *)
