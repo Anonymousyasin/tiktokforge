@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # tiktokforge launcher — self-bootstrapping.
 # Usage: ./tiktokforge.sh [run|check|format|config|test|menu] [args...]
-#        ./tiktokforge.sh setup      install runtime + browser
+#        ./tiktokforge.sh setup      install full runtime + browser
 #        ./tiktokforge.sh update     refresh source from the latest release
+#
+# Browser commands (run/menu/setup) need desktop Linux. check/format/config/test
+# only need Python + httpx + openpyxl and also run on Android/Termux.
 set -euo pipefail
 
 REPO="${REPO:-Anonymousyasin/tiktokforge}"
@@ -34,7 +37,8 @@ ensure_source() {
     fi
     if [ "${UPDATE:-0}" != "1" ] && [ -f "$SELF_DIR/tiktokforge/__main__.py" ]; then
         mkdir -p "$SRC_DIR"
-        cp -r "$SELF_DIR/tiktokforge" "$SELF_DIR/requirements.txt" "$SELF_DIR/pyproject.toml" "$SRC_DIR/" 2>/dev/null || true
+        cp -r "$SELF_DIR/tiktokforge" "$SELF_DIR/requirements.txt" \
+              "$SELF_DIR/requirements-core.txt" "$SELF_DIR/pyproject.toml" "$SRC_DIR/" 2>/dev/null || true
         if [ -f "$SRC_DIR/tiktokforge/__main__.py" ]; then
             say "source   local checkout"
             return 0
@@ -47,23 +51,36 @@ ensure_source() {
         || die "could not fetch source (no network or release not published yet)"
     rm -rf "$SRC_DIR"
     mkdir -p "$SRC_DIR"
-    tar -xzf "$APP_DIR/source.tar.gz" -C "$SRC_DIR" --strip-components=0 \
-        || die "bad source archive"
+    tar -xzf "$APP_DIR/source.tar.gz" -C "$SRC_DIR" || die "bad source archive"
     rm -f "$APP_DIR/source.tar.gz"
 }
 
 ensure_venv() {
+    local full="$1"
     if [ ! -x "$PY" ]; then
         local py
         py="$(find_python)" || die "python 3.10+ not found"
         say "venv     $VENV_DIR ($py)"
         "$py" -m venv "$VENV_DIR" || die "could not create venv (install python3-venv)"
     fi
-    local marker="$APP_DIR/.deps-$(md5sum "$SRC_DIR/requirements.txt" 2>/dev/null | cut -d' ' -f1 || echo none)"
+    local req="$SRC_DIR/requirements-core.txt"
+    local kind="core"
+    if [ "$full" = "1" ]; then
+        req="$SRC_DIR/requirements.txt"
+        kind="full"
+    fi
+    local sum
+    sum="$(md5sum "$req" 2>/dev/null | cut -d' ' -f1 || echo none)"
+    local marker="$APP_DIR/.deps-$kind-$sum"
     if [ ! -f "$marker" ]; then
-        say "deps     installing"
+        say "deps     installing ($kind)"
         "$PY" -m pip install --quiet --upgrade pip >/dev/null 2>&1 || true
-        "$PY" -m pip install --quiet -r "$SRC_DIR/requirements.txt" || die "pip install failed"
+        if ! "$PY" -m pip install --quiet -r "$req"; then
+            if [ "$full" = "1" ]; then
+                die "pip install failed — browser lanes need desktop Linux (glibc); on Android only check/format/config/test run"
+            fi
+            die "pip install failed"
+        fi
         touch "$marker"
     fi
 }
@@ -90,14 +107,15 @@ run_module() {
     PYTHONPATH="$SRC_DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m tiktokforge "$@"
 }
 
-case "${1:-}" in
+cmd="${1:-menu}"
+case "$cmd" in
     help|-h|--help)
-        sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
     setup)
         ensure_source
-        ensure_venv
+        ensure_venv 1
         ensure_browser
         say "ready    run: $0 menu"
         exit 0
@@ -105,13 +123,19 @@ case "${1:-}" in
     update)
         UPDATE=1
         ensure_source
-        ensure_venv
+        ensure_venv 0
         say "updated  $SRC_DIR"
         exit 0
         ;;
+    check|format|config|test)
+        ensure_source
+        ensure_venv 0
+        run_module "$@"
+        ;;
+    *)
+        ensure_source
+        ensure_venv 1
+        ensure_browser
+        run_module "$@"
+        ;;
 esac
-
-ensure_source
-ensure_venv
-ensure_browser
-run_module "$@"

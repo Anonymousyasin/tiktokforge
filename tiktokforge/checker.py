@@ -65,7 +65,13 @@ def classify(status: int, body: dict | None, transport_ok: bool = True) -> str:
         code = data.get("status_code")
         if code in AUTH_ERRORS:
             return DEAD
+        # Observed on a dead session:
+        # {"data":{"error_code":13,"name":"session_expired",...},"message":"error"}
+        if any(key in data for key in ("error_code", "error_name", "name", "description")):
+            return DEAD
     message = str(body.get("message", "")).lower()
+    if message in ("error", "fail", "failed"):
+        return DEAD
     if "not login" in message or "not logged" in message or "session" in message:
         return DEAD
     if status in (400, 401, 403):
@@ -108,7 +114,9 @@ async def check_one(client: httpx.AsyncClient, uid: str, cookies: str) -> Verdic
         username = str(data.get("username", "") or data.get("unique_id", ""))
         reason = f"user {username or user_id}"
     elif status == DEAD and isinstance(body, dict):
-        reason = str(body.get("message", "") or reason)[:80]
+        data = body.get("data") if isinstance(body.get("data"), dict) else {}
+        detail = data.get("description") or data.get("error_name") or data.get("name") or body.get("message")
+        reason = str(detail or reason)[:80]
     return Verdict(uid, status, reason, user_id, username)
 
 

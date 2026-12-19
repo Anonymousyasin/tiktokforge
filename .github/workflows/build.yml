@@ -37,7 +37,7 @@ jobs:
         run: |
           mkdir -p dist
           tar -czf dist/tiktokforge-source.tar.gz \
-            tiktokforge requirements.txt pyproject.toml README.md
+            tiktokforge requirements.txt requirements-core.txt pyproject.toml README.md
           cp tiktokforge.sh dist/tiktokforge.sh
           chmod +x dist/tiktokforge.sh
           bash -n dist/tiktokforge.sh

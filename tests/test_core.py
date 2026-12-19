@@ -109,6 +109,27 @@ def test_classify_dead_status_code():
     assert classify(200, {"data": {"status_code": 2053}, "message": "error"}) == DEAD
 
 
+def test_classify_dead_session_expired():
+    # literal response captured from TikTok with a bogus sessionid
+    body = {
+        "data": {
+            "description": "session expired, please sign in again",
+            "error_code": 13,
+            "name": "session_expired",
+        },
+        "message": "error",
+    }
+    assert classify(200, body) == DEAD
+
+
+def test_classify_dead_beat_payload():
+    body = {
+        "data": {"error_code": 401, "error_name": "session_expired", "user_id_str": "0"},
+        "message": "error",
+    }
+    assert classify(200, body) == DEAD
+
+
 def test_classify_dead_401():
     assert classify(401, None) == DEAD
 
@@ -138,13 +159,21 @@ def test_check_one_live():
 
 def test_check_one_dead():
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"data": {}, "message": "user not login"})
+        return httpx.Response(
+            200,
+            json={
+                "data": {"description": "session expired, please sign in again", "error_code": 13, "name": "session_expired"},
+                "message": "error",
+            },
+        )
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await check_one(client, "7", "sessionid=abc")
 
-    assert asyncio.run(go()).status == DEAD
+    verdict = asyncio.run(go())
+    assert verdict.status == DEAD
+    assert "session expired" in verdict.reason
 
 
 def test_check_one_transport():

@@ -52,6 +52,16 @@ config key=value ...
 
 Proxy file lines: `host:port` or `host:port:user:pass`.
 
+## Where it runs
+
+| host | what works |
+|---|---|
+| Linux desktop / VPS (glibc, x86_64 or arm64) | everything, including browser lanes |
+| Android userspace / Termux (bionic) | `check`, `format`, `config`, `test` — Playwright Chromium does not run there |
+
+`run` needs desktop Chromium, so it belongs on a Linux box. `check`,
+`format`, and `test` only need Python + httpx + openpyxl and run anywhere.
+
 ## Notes
 
 - Headed mode is better against TikTok. On a server without a display:
@@ -60,3 +70,6 @@ Proxy file lines: `host:port` or `host:port:user:pass`.
   blacklisted in waves; the runner rotates and records rejections.
 - TikTok ships new captcha builds. Slide and rotate are handled locally;
   anything else pauses in manual mode or backs the lane off in auto mode.
+- A dead session answers `/passport/web/account/info/` with HTTP 200 and
+  `{"data":{"error_code":13,"name":"session_expired"},"message":"error"}`.
+  The checker reads that as `dead`; only transport/5xx failures are `unknown`.
