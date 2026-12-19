@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # tiktokforge launcher — self-bootstrapping.
 # Usage: ./tiktokforge.sh [run|check|format|config|test|menu] [args...]
 #        ./tiktokforge.sh setup      install full runtime + browser
@@ -6,6 +6,11 @@
 #
 # Browser commands (run/menu/setup) need desktop Linux. check/format/config/test
 # only need Python + httpx + openpyxl and also run on Android/Termux.
+
+# /bin/sh on Android is mksh; re-exec under bash for the rest of this file.
+if [ -z "${BASH_VERSION:-}" ]; then
+    exec bash "$0" "$@"
+fi
 set -euo pipefail
 
 REPO="${REPO:-Anonymousyasin/tiktokforge}"
@@ -110,7 +115,15 @@ run_module() {
 cmd="${1:-menu}"
 case "$cmd" in
     help|-h|--help)
-        sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+        cat <<'EOF'
+tiktokforge launcher — self-bootstrapping.
+Usage: ./tiktokforge.sh [run|check|format|config|test|menu] [args...]
+       ./tiktokforge.sh setup      install full runtime + browser
+       ./tiktokforge.sh update     refresh source from the latest release
+
+run needs desktop Linux (Playwright Chromium). check/format/config/test
+also run on Android/Termux.
+EOF
         exit 0
         ;;
     setup)
